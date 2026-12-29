@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="me.hyunseob.droidpod"
+    android:versionCode="36"
+    android:versionName="1.2.0">
+
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- App-op that gates ACQUIRE_CAUSES_WAKEUP (phone_global_action wake) since Android 13. -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- MediaProjection screenshot fallback for Android 10 and older devices. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- phone_files copy to the gallery on Android 9 and older only, where
+         MediaStore has no scoped storage and Pictures/DroidPod is written directly.
+         Android 10+ needs no permission for its own gallery entry. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Only for the names on the owner's own page of friends (see TalkContacts). -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Updates of DroidPod itself, and of nothing else (see Updater). The user
+         still has to allow "install unknown apps"; the second one lets Android 12
+         and newer skip the question before each update. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
+    <!-- The managed browser (see me.hyunseob.droidpod.browser): on Android 14 and
+         newer its engine asks the credential manager about every sign-in field that
+         takes passkeys, and without this permission that question ends the whole
+         process, DroidPod's server included. It allows no more than asking: the
+         one to use a passkey for a site is left out (engine-manifest.xml). -->
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS" />
+
+    <!-- No backups: the app's data is credentials (node key, token hashes,
+         pairing code, webhook secret). allowBackup covers Android 11 and
+         older and cloud backup; device-to-device transfer on Android 12+
+         ignores it and is switched off by the rules file. -->
+    <application
+        android:name=".DroidPodApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:localeConfig="@xml/locales_config"
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:extractNativeLibs="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/App">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Opened by the app itself. It has no icon on the home screen: the
+             managed browser is off here and not part of what the team uses. -->
+        <activity
+            android:name=".BrowserLauncherActivity"
+            android:exported="false"
+            android:label="@string/browser_app_name"
+            android:icon="@mipmap/ic_browser"
+            android:roundIcon="@mipmap/ic_browser"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/SeeThrough" />
+
+        <activity
+            android:name=".BrowserActivity"
+            android:exported="false"
+            android:label="@string/browser_app_name"
+            android:icon="@mipmap/ic_browser"
+            android:roundIcon="@mipmap/ic_browser"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.ttokttok.phone.browser"
+            android:theme="@style/Browser"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection" />
+
+        <!-- Puts away a lock screen that asks for no PIN (see LockScreen). In a
+             task of its own, so that opening it never brings MainActivity up. -->
+        <activity
+            android:name=".LockScreenActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density"
+            android:theme="@style/SeeThrough" />
+
+        <activity
+            android:name=".ClipboardActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density"
+            android:theme="@style/SeeThrough" />
+
+        <!-- Receives files explicitly shared to DroidPod via Android's Share menu.
+             Shows an owner confirmation dialog on DroidPod's own UI (protected_ui)
+             before saving into the private Share Inbox. -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:exported="true"
+            android:label="@string/share_inbox_label"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/SeeThrough">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+
+        <!-- specialUse, not dataSync: on targetSdk 35+ a dataSync service cannot be
+             started from BOOT_COMPLETED and is stopped after 6 hours per day, and
+             this server has to come back after a reboot and stay up. -->
+        <service
+            android:name=".BridgeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Always-on on-device MCP server reachable through Tailscale" />
+        </service>
+
+        <!-- MediaProjection foreground service for the legacy screenshot
+             fallback (API 29 and older); consent is granted in MainActivity. -->
+        <service
+            android:name=".LegacyCaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Hears from Android's installer, through a PendingIntent of ours. -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".PhoneAccessibilityService"
+            android:exported="true"
+            android:label="@string/service_accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+        <service
+            android:name=".NotificationBridgeService"
+            android:exported="true"
+            android:label="@string/service_notifications_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+    </application>
+</manifest>

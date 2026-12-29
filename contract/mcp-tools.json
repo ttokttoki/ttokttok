@@ -1,0 +1,1093 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "description": "Checked synchronous TypeScript body with target, or saved name (optional target must match). Use return. Continue browser work with task_id. Never repeat sent or uncertain steps.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "args": {
+              "additionalProperties": true,
+              "default": {},
+              "description": "Frozen global `args`. Arbitrary JSON values, including null.",
+              "type": "object"
+            },
+            "code": {
+              "description": "Non-blank TypeScript body (<= 32 KiB UTF-8).",
+              "maxLength": 32768,
+              "minLength": 1,
+              "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+              "type": "string"
+            },
+            "name": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "target": {
+              "enum": [
+                "phone",
+                "browser",
+                "both"
+              ],
+              "type": "string"
+            },
+            "task_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            },
+            "timeout_ms": {
+              "description": "Positive milliseconds for the whole run. Omit timeout_ms for no deadline.",
+              "maximum": 9223372036854,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "then": {
+            "allOf": [
+              {
+                "oneOf": [
+                  {
+                    "required": [
+                      "code"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "name"
+                    ]
+                  }
+                ]
+              },
+              {
+                "if": {
+                  "required": [
+                    "code"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "target"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "phone"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "task_id": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "run"
+      },
+      {
+        "description": "List namespaces and workflow guides or inspect a topic such as phone.click, page.wait or guide:browser. No lease.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "topic": {
+              "minLength": 1,
+              "pattern": "[^\\x00-\\x20\\x85   -‍\u2028\u2029  ⁠　﻿]",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "name": "help"
+      },
+      {
+        "description": "One image. For browser supply task_id and page. Grid, zoom, crop and image coordinates are phone only.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "center_x": {
+              "description": "Pixel inside the selected viewport.",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "center_y": {
+              "description": "Pixel inside the selected viewport.",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "coord_space": {
+              "description": "With coordinates only. Defaults to screen.",
+              "enum": [
+                "screen",
+                "screenshot"
+              ],
+              "type": "string"
+            },
+            "crop": {
+              "additionalProperties": false,
+              "allOf": [
+                {
+                  "if": {
+                    "required": [
+                      "screenshot_id"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "coord_space": {
+                        "const": "screenshot"
+                      }
+                    },
+                    "required": [
+                      "coord_space"
+                    ]
+                  }
+                }
+              ],
+              "properties": {
+                "coord_space": {
+                  "description": "With coordinates only. Defaults to screen.",
+                  "enum": [
+                    "screen",
+                    "screenshot"
+                  ],
+                  "type": "string"
+                },
+                "height": {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "screenshot_id": {
+                  "description": "JPEG id (requires coord_space:\"screenshot\").",
+                  "minLength": 1,
+                  "pattern": "[^\\x00-\\x20\\x85   -‍\u2028\u2029  ⁠　﻿]",
+                  "type": "string"
+                },
+                "width": {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "x": {
+                  "description": "Pixel inside the selected viewport.",
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "y": {
+                  "description": "Pixel inside the selected viewport.",
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "x",
+                "y",
+                "width",
+                "height"
+              ],
+              "type": "object"
+            },
+            "grid": {
+              "description": "Default true with grid_step, false otherwise.",
+              "type": "boolean"
+            },
+            "grid_step": {
+              "description": "Image pixels. Implies grid:true.",
+              "maximum": 200,
+              "minimum": 10,
+              "type": "integer"
+            },
+            "max_width": {
+              "description": "Phone default 720.",
+              "maximum": 1080,
+              "minimum": 240,
+              "type": "integer"
+            },
+            "page": {
+              "pattern": "^p[1-9][0-9]{0,9}$",
+              "type": "string"
+            },
+            "quality": {
+              "description": "Phone default 75.",
+              "maximum": 95,
+              "minimum": 30,
+              "type": "integer"
+            },
+            "screenshot_id": {
+              "description": "JPEG id (requires coord_space:\"screenshot\").",
+              "minLength": 1,
+              "pattern": "[^\\x00-\\x20\\x85   -‍\u2028\u2029  ⁠　﻿]",
+              "type": "string"
+            },
+            "target": {
+              "enum": [
+                "phone",
+                "browser"
+              ],
+              "type": "string"
+            },
+            "task_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            },
+            "zoom": {
+              "maximum": 16,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "target"
+          ],
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "screenshot_id"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "coord_space": {
+                      "const": "screenshot"
+                    }
+                  },
+                  "required": [
+                    "coord_space"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "browser"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "task_id",
+                    "page"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "phone"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "page": false,
+                    "task_id": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "browser"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "center_x": false,
+                    "center_y": false,
+                    "coord_space": false,
+                    "crop": false,
+                    "grid": false,
+                    "grid_step": false,
+                    "max_width": false,
+                    "quality": false,
+                    "screenshot_id": false,
+                    "zoom": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "grid": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "grid"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "grid_step": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "center_x"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "center_y"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "zoom"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "coord_space"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "screenshot_id"
+                      ]
+                    }
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "center_x",
+                    "center_y",
+                    "zoom"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "required": [
+                    "crop"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "zoom": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "screenshot"
+      },
+      {
+        "description": "Check API version, device availability and owner return before resuming.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "name": "status"
+      },
+      {
+        "description": "Manage named TypeScript. Save with target and optional args_schema (field name to {type, optional?, properties?, items?}, empty if omitted). Saves are typechecked. Changes apply immediately to all paired clients.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "action": {
+              "enum": [
+                "list",
+                "get",
+                "save",
+                "delete"
+              ],
+              "type": "string"
+            },
+            "args_schema": {
+              "$defs": {
+                "field": {
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "if": {
+                        "properties": {
+                          "type": {
+                            "const": "array"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "items"
+                        ]
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "items"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "type": {
+                            "const": "array"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ]
+                      }
+                    },
+                    {
+                      "if": {
+                        "required": [
+                          "properties"
+                        ]
+                      },
+                      "then": {
+                        "properties": {
+                          "type": {
+                            "const": "object"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ]
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "items": {
+                      "$ref": "#/properties/args_schema/$defs/field"
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    },
+                    "properties": {
+                      "additionalProperties": {
+                        "$ref": "#/properties/args_schema/$defs/field"
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "enum": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null",
+                        "object",
+                        "array"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/properties/args_schema/$defs/field"
+              },
+              "type": "object"
+            },
+            "code": {
+              "description": "Non-blank TypeScript body (<= 32 KiB UTF-8).",
+              "maxLength": 32768,
+              "minLength": 1,
+              "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+              "type": "string"
+            },
+            "description": {
+              "description": "Omitted or blank uses the leading // comment.",
+              "maxLength": 500,
+              "type": "string"
+            },
+            "name": {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            "target": {
+              "enum": [
+                "phone",
+                "browser",
+                "both"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "list"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "args_schema": false,
+                    "code": false,
+                    "description": false,
+                    "name": false,
+                    "target": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "get"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "get"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "args_schema": false,
+                    "code": false,
+                    "description": false,
+                    "target": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "save"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "name",
+                    "code",
+                    "target"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "delete"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "name"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "delete"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "args_schema": false,
+                    "code": false,
+                    "description": false,
+                    "target": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "scripts"
+      },
+      {
+        "description": "Invite the owner for a manual step. Share the URL with the owner and stop operating. Only phone control can return automatically after five idle minutes and a confirmed Home screen. Check status and wait while owner_control is true or take_control is pending. Then verify the manual step on a fresh screen.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "page": {
+              "pattern": "^p[1-9][0-9]{0,9}$",
+              "type": "string"
+            },
+            "target": {
+              "enum": [
+                "phone",
+                "browser"
+              ],
+              "type": "string"
+            },
+            "task_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target"
+          ],
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "browser"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "task_id",
+                    "page"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "phone"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "page": false,
+                    "task_id": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "request_control"
+      },
+      {
+        "description": "Give up your phone lease or finish a browser task by task_id. Cancels your unclaimed invitation. Cannot end owner control.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "target": {
+              "enum": [
+                "phone",
+                "browser"
+              ],
+              "type": "string"
+            },
+            "task_id": {
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "target"
+          ],
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "browser"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "task_id"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "target": {
+                      "const": "phone"
+                    }
+                  },
+                  "required": [
+                    "target"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "task_id": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "release"
+      },
+      {
+        "description": "Client-bound Android files. Inline up to 700 KiB, POST/GET /files up to 8 MiB. Reuse operation_id for retries.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "if": {
+            "type": "object"
+          },
+          "properties": {
+            "action": {
+              "description": "Operation: copy, write, list, or get.",
+              "enum": [
+                "copy",
+                "write",
+                "list",
+                "get"
+              ],
+              "type": "string"
+            },
+            "data_base64": {
+              "description": "Required for write: Base64 file content (<= 700 KiB raw).",
+              "minLength": 1,
+              "type": "string"
+            },
+            "destination": {
+              "description": "For copy/write: gallery (Pictures/DroidPod, images only) or downloads (Download/DroidPod).",
+              "enum": [
+                "gallery",
+                "downloads"
+              ],
+              "type": "string"
+            },
+            "encoding": {
+              "description": "Optional for get: base64 (default, <= 700 KiB) or metadata (use GET /files/{id} for binary download).",
+              "enum": [
+                "base64",
+                "metadata"
+              ],
+              "type": "string"
+            },
+            "file_id": {
+              "description": "A file_id from the phone.",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            },
+            "filename": {
+              "description": "Safe filename without path separators or surrounding whitespace.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "limit": {
+              "description": "For list only. Defaults to 20.",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "location": {
+              "description": "For list: inbox (owner-confirmed Share Inbox, default) or handles (this client's active handles).",
+              "enum": [
+                "inbox",
+                "handles"
+              ],
+              "type": "string"
+            },
+            "mime_type": {
+              "description": "Required for write: declared file MIME type (must match content).",
+              "enum": [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "application/pdf",
+                "text/plain",
+                "text/csv"
+              ],
+              "type": "string"
+            },
+            "operation_id": {
+              "description": "Idempotency key. Required for write, optional for copy.",
+              "maxLength": 128,
+              "pattern": "[^\\x00-\\x20\\x85   -‍\u2028\u2029  ⁠　﻿]",
+              "type": "string"
+            },
+            "query": {
+              "description": "Optional for list: filename substring filter.",
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "source": {
+              "description": "A file_id from the phone.",
+              "pattern": "^[A-Za-z0-9_-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "then": {
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "copy"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "source",
+                    "destination"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "copy"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data_base64": false,
+                    "encoding": false,
+                    "file_id": false,
+                    "limit": false,
+                    "location": false,
+                    "mime_type": false,
+                    "query": false,
+                    "sha256": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "write"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "filename",
+                    "destination",
+                    "mime_type",
+                    "data_base64",
+                    "operation_id"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "write"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "encoding": false,
+                    "file_id": false,
+                    "limit": false,
+                    "location": false,
+                    "query": false,
+                    "source": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "list"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data_base64": false,
+                    "destination": false,
+                    "encoding": false,
+                    "file_id": false,
+                    "filename": false,
+                    "mime_type": false,
+                    "operation_id": false,
+                    "sha256": false,
+                    "source": false
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "get"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "file_id"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "action": {
+                      "const": "get"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "data_base64": false,
+                    "destination": false,
+                    "filename": false,
+                    "limit": false,
+                    "location": false,
+                    "mime_type": false,
+                    "operation_id": false,
+                    "query": false,
+                    "sha256": false,
+                    "source": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "name": "files"
+      },
+      {
+        "description": "Start a signed update between tasks. Expect restart and about a minute offline. Check status after reconnecting.",
+        "inputSchema": {
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        },
+        "name": "update"
+      }
+    ]
+  }
+}

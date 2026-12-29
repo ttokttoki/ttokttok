@@ -1,0 +1,23 @@
+# Build outputs
+android-app/build/
+tsfunnel/libtsfunnel.so
+tsfunnel/tsfunnel
+.gradle/
+*.apk
+
+# Signing and secrets
+*.p12
+*.jks
+*.keystore
+password.txt
+.env
+.env.*
+*.state
+*state.json
+
+# OS / IDE / Python cache
+.DS_Store
+.idea/
+*.iml
+__pycache__/
+*.pyc

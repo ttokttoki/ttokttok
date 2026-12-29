@@ -1,0 +1,34 @@
+{
+  "id": 1,
+  "jsonrpc": "2.0",
+  "result": {
+    "capabilities": {
+      "events": {},
+      "resources": {
+        "listChanged": false,
+        "subscribe": false
+      },
+      "tools": {
+        "listChanged": false
+      }
+    },
+    "instructions": "This is the owner's spare phone. When they ask to read or answer messages or to use a phone app such as 당근, maps or KakaoTalk, do it here instead of opening a share sheet. For KakaoTalk use only phone.replyNotification and phone.sendTalk. Use status for device availability and owner control. Use help for the checked TypeScript API. Group known steps in run and return only what you need. Use phone.wait or page.wait for conditions. Keep browser task_id and page labels between runs. Inputs report `sent`, `not_sent` (focus may change) or `unknown`. Never replay a run blindly. Inspect fresh state after uncertainty, stale_node or owner return. Share request_control links privately with the owner. Release finished work. With MCP events, subscribe to message.received for new messages. If reconnection keeps failing, ask the user to open the 똑똑이 app and follow what its first screen (홈) says before restarting.",
+    "protocolVersion": "2025-03-26",
+    "serverInfo": {
+      "description": "Lets an AI use the owner's spare Android phone: read screens, operate apps, reply to notifications.",
+      "icons": [
+        {
+          "mimeType": "image/png",
+          "sizes": [
+            "512x512"
+          ],
+          "src": "https://hyunseob.github.io/droidpod/assets/droidpod-icon.png"
+        }
+      ],
+      "name": "droidpod",
+      "title": "똑똑이",
+      "version": "1.2.0",
+      "websiteUrl": "https://hyunseob.github.io/droidpod/"
+    }
+  }
+}

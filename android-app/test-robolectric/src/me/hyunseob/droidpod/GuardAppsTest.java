@@ -1,0 +1,541 @@
+package me.hyunseob.droidpod;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.graphics.Rect;
+import android.net.Uri;
+import android.os.Process;
+import android.os.UserHandle;
+import android.provider.Settings;
+import android.service.notification.StatusBarNotification;
+import android.view.View;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
+
+/** The owner's own list of protected apps: what it changes everywhere the guard looks, and the screen that edits it. */
+@RunWith(RobolectricTestRunner.class)
+public class GuardAppsTest {
+    private static final String WORK = "com.acme.chat";
+    private static final String VAULT = "com.x8bit.bitwarden";
+    private static final String SYSTEM_UI = "com.android.systemui";
+
+    @Before
+    public void installedSetUpAndLive() {
+        TestApp.reset();
+        A11y.reset();
+        TestApp.prefs().edit().putBoolean(Prefs.KEY_SETUP_COMPLETED, true).commit();
+    }
+
+    private static void save(SensitiveApps list) {
+        Prefs.saveSensitiveApps(TestApp.app(), list);
+    }
+
+    private static SensitiveApps list() {
+        return Prefs.sensitiveApps(TestApp.app());
+    }
+
+    private static Node view(String pkg, int top, int bottom) {
+        return Node.of(pkg, "android.widget.FrameLayout", 0, top, 320, bottom);
+    }
+
+    // ---- What the list changes
+
+    @Test
+    public void whatIsSavedCountsInAFreshProcess() {
+        // The way a new process finds it: nothing in the app has read or written the list yet.
+        TestApp.prefs().edit().putString(Prefs.KEY_GUARD_APPS, "com.acme.*, !" + VAULT).commit();
+        JSONObject work = new Bridge(new Transcript()).dispatch("open_app", "{\"app\":\"" + WORK + "\"}");
+        assertEquals("blocked_app", work.optString("error_code"));
+        JSONObject vault = new Bridge(new Transcript()).dispatch("open_app", "{\"app\":\"" + VAULT + "\"}");
+        assertEquals("app_not_found", vault.optString("error_code"));
+    }
+
+    @Test
+    public void addedAppIsNotOpenedByNameOrLink() {
+        install(WORK, "Acme Chat");
+        ComponentName viewer = new ComponentName(WORK, WORK + ".Main");
+        IntentFilter links = new IntentFilter(Intent.ACTION_VIEW);
+        links.addCategory(Intent.CATEGORY_DEFAULT);
+        links.addCategory(Intent.CATEGORY_BROWSABLE);
+        links.addDataScheme("acme");
+        try {
+            shadowOf(TestApp.app().getPackageManager()).addIntentFilterForActivity(viewer, links);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        Bridge b = new Bridge(new Transcript());
+        String link = "{\"url\":\"acme://room/1\",\"allow_deep_link\":true}";
+        assertFalse("blocked_app".equals(b.dispatch("open_app", "{\"app\":\"Acme Chat\"}").optString("error_code")));
+        assertFalse("blocked_app".equals(b.dispatch("open_url", link).optString("error_code")));
+
+        save(list().protect(WORK));
+        assertEquals("blocked_app", b.dispatch("open_app", "{\"app\":\"Acme Chat\"}").optString("error_code"));
+        assertEquals("blocked_app", b.dispatch("open_app", "{\"app\":\"" + WORK + "\"}").optString("error_code"));
+        assertEquals("blocked_app", b.dispatch("open_url", link).optString("error_code"));
+
+        Prefs.setSensitiveGuard(TestApp.app(), false);
+        assertFalse("the switch still turns all of it off",
+                "blocked_app".equals(b.dispatch("open_app", "{\"app\":\"" + WORK + "\"}").optString("error_code")));
+    }
+
+    @Test
+    public void screensFollowTheListAtOnce() throws Exception {
+        A11y a = new A11y();
+        a.app("Acme", view(WORK, 0, 470).add(view(WORK, 0, 40).text("Payroll is late")));
+        assertTrue(a.capture("{}").contains("Payroll is late"));
+
+        save(list().protect("com.acme.*"));
+        assertEquals(WORK, a.service.sensitiveOnScreen());
+        assertFalse(a.capture("{}").contains("Payroll"));
+        refuses(() -> a.service.guardScreen(true), "blocked_app");
+        refuses(a.service::guardPixels, "blocked_app");
+
+        save(list().unprotect(WORK));
+        assertNull(a.service.sensitiveOnScreen());
+        assertTrue(a.capture("{}").contains("Payroll is late"));
+
+        a.clear().app("Bitwarden", view(VAULT, 0, 470).add(view(VAULT, 0, 40).text("Vault")));
+        assertNull(a.service.sensitiveOnScreen());
+        save(list().protect(VAULT));
+        assertEquals(VAULT, a.service.sensitiveOnScreen());
+        save(list().unprotect(VAULT));
+        assertNull("removed by the owner", a.service.sensitiveOnScreen());
+        assertTrue(a.capture("{}").contains("Vault"));
+    }
+
+    @Test
+    public void addedAppsViewsInsideAnotherWindowAreLeftOut() throws Exception {
+        A11y a = new A11y();
+        a.app("Home", view("com.example.home", 0, 470).add(
+                view("com.example.home", 0, 40).text("Monday"), view(WORK, 40, 90).text("3 unread from Payroll")));
+        assertTrue(a.capture("{}").contains("Payroll"));
+        a.service.guardPixels();
+        save(list().protect(WORK));
+        String tree = a.capture("{}");
+        assertTrue(tree.contains("Monday"));
+        assertFalse(tree.contains("Payroll"));
+        refuses(a.service::guardPixels, "blocked_app");
+
+        a.clear().app("Home", view("com.example.home", 0, 470).add(
+                view("com.example.home", 0, 40).text("Monday"), view(WORK, 40, 90).text("off this page").invisible()));
+        a.service.guardPixels();
+    }
+
+    @Test
+    public void screenTooFullToCheckIsNotCaptured() throws Exception {
+        save(list().protect(WORK));
+        A11y a = new A11y();
+        a.app("Home", crowd(PhoneAccessibilityService.MAX_VISIT - 1));
+        a.service.guardPixels();
+        // The app's widget sits in a view that comes after the last one looked at.
+        a.clear().app("Home", crowd(PhoneAccessibilityService.MAX_VISIT).add(
+                view("com.example.home", 40, 90).add(view(WORK, 40, 90).text("Payroll"))));
+        refuses(a.service::guardPixels, "screenshot_failed");
+    }
+
+    /** A window's content with this many views in it, itself not counted. */
+    private static Node crowd(int views) {
+        Node root = view("com.example.home", 0, 470);
+        for (int i = 0; i < views; i++) root.add(view("com.example.home", 0, 40));
+        return root;
+    }
+
+    @Test
+    public void recentsCardOfAnAppAddedASecondAgoIsNotCaptured() throws Exception {
+        install(WORK, "Acme Chat");
+        install(VAULT, "Bitwarden");
+        A11y a = new A11y();
+        a.app("Recents", view("com.example.home", 0, 470).add(view("com.example.home", 20, 400).desc("Acme Chat")));
+        // Reads the names of the protected apps, which are kept for a minute.
+        a.service.guardPixels();
+        save(list().protect(WORK));
+        refuses(a.service::guardPixels, "blocked_app");
+        save(list().unprotect(WORK));
+        a.service.guardPixels();
+    }
+
+    @Test
+    public void notificationsAlreadyInTheShadeAreHidden() throws Exception {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService listener = NotificationBridgeService.instance;
+        listener.onNotificationPosted(posted(WORK, 1, "Acme Chat", "Payroll is late again"));
+        listener.onNotificationPosted(posted("com.example.news", 2, "News", "Rain at noon today"));
+        A11y a = new A11y();
+        Node shade = view(SYSTEM_UI, 0, 470).add(
+                view(SYSTEM_UI, 0, 40).text("Payroll is late again"), view(SYSTEM_UI, 40, 80).text("Rain at noon today"));
+        shadowOf(a.window(AccessibilityWindowInfo.TYPE_SYSTEM, "Shade", new Rect(0, 0, 320, 470), shade)).setFocused(true);
+        assertTrue(a.capture("{}").contains("Payroll"));
+        assertTrue(listed(listener).contains(WORK));
+
+        save(list().protect(WORK));
+        String tree = a.capture("{}");
+        assertFalse("posted before the app was added", tree.contains("Payroll"));
+        assertTrue(tree.contains("Rain at noon"));
+        refuses(a.service::guardPixels, "blocked_notification");
+        assertEquals("[com.example.news]", listed(listener).toString());
+
+        listener.onNotificationPosted(posted(WORK, 1, "Acme Chat", "Lunch is on us today"));
+        assertTrue("an update replaces what is hidden", NotificationBridgeService.protectedTexts().contains("lunch is on us today"));
+        assertFalse(NotificationBridgeService.protectedTexts().contains("payroll is late again"));
+        listener.onNotificationRemoved(posted(WORK, 1, "", ""));
+        assertTrue("a dismissed one hides nothing", NotificationBridgeService.protectedTexts().isEmpty());
+
+        listener.onNotificationPosted(posted(WORK, 3, "Acme Chat", "Payroll is late again"));
+        save(list().unprotect(WORK));
+        assertTrue(a.capture("{}").contains("Payroll"));
+        assertTrue(listed(listener).contains(WORK));
+    }
+
+    @Test
+    public void aNotificationsIconAloneDoesNotStopAScreenshot() throws Exception {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService.instance.onNotificationPosted(posted(WORK, 1, "Acme Chat", "Payroll is late again"));
+        save(list().protect(WORK));
+        A11y a = new A11y();
+        // How Android 17 describes the icon, and how earlier versions do.
+        for (String desc : new String[] {"Acme Chat notification: ", "Acme Chat notification: Payroll is late again"}) {
+            a.clear().window(AccessibilityWindowInfo.TYPE_SYSTEM, "Status bar", new Rect(0, 0, 320, 24),
+                    systemUi("android.widget.FrameLayout", 320, 24).add(
+                            systemUi("android.widget.ImageView", 20, 24).desc(desc)));
+            a.service.guardPixels();
+
+            // Anything that could show the text still stops it: a bigger picture, or a view that may draw its own.
+            for (Node other : new Node[] {
+                    systemUi("android.widget.ImageView", 300, 24).desc(desc),
+                    systemUi("android.widget.ImageView", 24, 200).desc(desc),
+                    systemUi("android.view.View", 20, 24).desc(desc),
+                    systemUi("android.widget.TextView", 20, 24).text("Payroll is late again")}) {
+                a.clear().window(AccessibilityWindowInfo.TYPE_SYSTEM, "Shade", new Rect(0, 0, 320, 470),
+                        systemUi("android.widget.FrameLayout", 320, 470).add(
+                                systemUi("android.widget.ImageView", 20, 24).desc(desc), other));
+                refuses(a.service::guardPixels, "blocked_notification");
+            }
+        }
+    }
+
+    private static Node systemUi(String cls, int width, int height) {
+        return Node.of(SYSTEM_UI, cls, 0, 0, width, height);
+    }
+
+    /** A notification that looks at what is hidden at the moment its own content is read. */
+    private static final class Watching extends StatusBarNotification {
+        private final Set<String> seen;
+
+        Watching(StatusBarNotification n, Set<String> seen) {
+            super(n.getPackageName(), n.getPackageName(), n.getId(), null, 10100 + n.getId(), 1, 0, n.getNotification(),
+                    UserHandle.getUserHandleForUid(Process.myUid()), n.getPostTime());
+            this.seen = seen;
+        }
+
+        @Override
+        public Notification getNotification() {
+            if (seen != null) seen.add(new TreeSet<>(NotificationBridgeService.protectedTexts()).toString());
+            return super.getNotification();
+        }
+    }
+
+    @Test
+    public void reconnectingTheListenerNeverUncoversANotification() {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService listener = NotificationBridgeService.instance;
+        save(list().protect(WORK));
+        Set<String> seen = new HashSet<>();
+        listener.onNotificationPosted(posted(WORK, 1, "", "Payroll is late"));
+        listener.onNotificationPosted(posted(WORK, 2, "", "Lunch at noon"));
+        listener.onNotificationPosted(posted(WORK, 3, "", "Gone by the time it reconnects"));
+        shadowOf(listener).addActiveNotification(new Watching(posted(WORK, 1, "", "Payroll is late"), seen));
+        shadowOf(listener).addActiveNotification(new Watching(posted(WORK, 2, "", "Lunch at noon"), seen));
+        seen.clear();
+
+        listener.onListenerConnected();
+        assertFalse(seen.isEmpty());
+        for (String hidden : seen) {
+            assertTrue(hidden, hidden.contains("payroll is late") && hidden.contains("lunch at noon"));
+        }
+        assertEquals("[lunch at noon, payroll is late]",
+                new TreeSet<>(NotificationBridgeService.protectedTexts()).toString());
+    }
+
+    @Test
+    public void repeatedReplyDoesNotNameAConversationProtectedSince() throws Exception {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService listener = NotificationBridgeService.instance;
+        String args = "{\"reply_key\":\"k~1\",\"message\":\"On my way\",\"operation_id\":\"guard-apps-1\"}";
+        OperationLog log = ReflectionHelpers.getStaticField(NotificationBridgeService.class, "operations");
+        String print = sha8("k~1") + sha8("On my way");
+        log.begin("claude", "guard-apps-1", print);
+        log.finish("claude", "guard-apps-1", print,
+                "{\"outcome\":\"sent\",\"package\":\"" + WORK + "\",\"title\":\"Payroll\",\"room\":\"HR\"}");
+
+        assertEquals("Payroll", listener.reply(new JSONObject(args), "claude").optString("title"));
+        save(list().protect(WORK));
+        JSONObject again = listener.reply(new JSONObject(args), "claude");
+        assertEquals("it did go out", "sent", again.optString("outcome"));
+        assertTrue(again.optBoolean("duplicate_operation"));
+        assertFalse(again.toString(), again.has("title") || again.has("room"));
+    }
+
+    @Test
+    public void replyDoesNotNameAConversationProtectedWhileItWaits() throws Exception {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService listener = NotificationBridgeService.instance;
+        PendingIntent send = PendingIntent.getBroadcast(TestApp.app(), 0, new Intent("com.acme.REPLY"), PendingIntent.FLAG_MUTABLE);
+        Notification n = new Notification.Builder(TestApp.app(), "c").setContentTitle("Payroll").setSubText("HR")
+                .setContentText("Are you coming?")
+                .addAction(new Notification.Action.Builder(null, "Reply", send)
+                        .addRemoteInput(new RemoteInput.Builder("text").build()).build()).build();
+        for (boolean protect : new boolean[] {false, true}) {
+            StatusBarNotification sbn = posted(WORK, protect ? 2 : 1, n);
+            shadowOf(listener).addActiveNotification(sbn);
+            Object target = ReflectionHelpers.callStaticMethod(NotificationBridgeService.class, "targetOf",
+                    ReflectionHelpers.ClassParameter.from(StatusBarNotification.class, sbn));
+            String key = ReflectionHelpers.callStaticMethod(NotificationBridgeService.class, "replyKey",
+                    ReflectionHelpers.ClassParameter.from(String.class, sbn.getKey()),
+                    ReflectionHelpers.ClassParameter.from(target.getClass(), target));
+            // The reply is out and waits for the app; only then does the owner act.
+            Thread owner = new Thread(() -> {
+                while (ReflectionHelpers.getField(listener, "ackLatch") == null) Thread.yield();
+                if (protect) save(list().protect(WORK));
+                listener.onNotificationRemoved(sbn);
+            });
+            owner.start();
+            JSONObject out = listener.reply(new JSONObject().put("reply_key", key)
+                    .put("message", "On my way").put("allow_duplicate", true), "claude");
+            owner.join();
+            assertEquals(out.toString(), "sent", out.optString("outcome"));
+            assertEquals(out.toString(), protect ? "" : "Payroll", out.optString("title"));
+            assertEquals(out.toString(), protect ? "" : "HR", out.optString("room"));
+        }
+    }
+
+    private static String sha8(String s) {
+        return ReflectionHelpers.callStaticMethod(NotificationBridgeService.class, "sha8",
+                ReflectionHelpers.ClassParameter.from(String.class, s));
+    }
+
+    @Test
+    public void webhookFollowsTheList() throws Exception {
+        Prefs.saveWebhook(TestApp.app(), "https://hooks.example.com/x", "", "");
+        JSONObject n = new JSONObject().put("package", WORK).put("title", "Acme").put("text", "hi");
+        save(list().protect(VAULT));
+        JSONObject vault = new JSONObject().put("package", VAULT).put("title", "Bitwarden").put("text", "hi");
+        assertTrue(Webhooks.dispatchNotificationWebhook(TestApp.app(), n, ""));
+        assertFalse(Webhooks.dispatchNotificationWebhook(TestApp.app(), vault, ""));
+        save(list().protect("com.acme.*").unprotect(VAULT));
+        assertFalse(Webhooks.dispatchNotificationWebhook(TestApp.app(), n, ""));
+        assertTrue(Webhooks.dispatchNotificationWebhook(TestApp.app(), vault, ""));
+    }
+
+    // ---- What a tap could reach in the shade
+
+    @Test
+    public void nothingIsPressedWhileAProtectedNotificationShows() throws Exception {
+        TestApp.allow(true, false, true, true);
+        install(TalkCare.KAKAO, "KakaoTalk");
+        NotificationBridgeService.instance.onNotificationPosted(posted(TalkCare.KAKAO, 1, "Minji", "Are you there yet?"));
+        A11y a = new A11y();
+        Node answer = systemUi("android.widget.Button", 80, 40).text("Reply");
+        Node row = systemUi("android.widget.FrameLayout", 320, 470).add(
+                systemUi("android.widget.TextView", 300, 40).text("Are you there yet?"), answer);
+        a.app("Home", view("com.example.home", 0, 470));
+        a.window(AccessibilityWindowInfo.TYPE_SYSTEM, "Shade", new Rect(0, 0, 320, 470), row);
+        refuses(() -> a.service.guardScreen(true), "blocked_notification");
+        a.service.guardScreen(false);
+
+        // The owner took the risk: KakaoTalk's screen is open, and so is its row.
+        TalkCare.set(TestApp.app(), false);
+        a.service.guardScreen(true);
+        TalkCare.set(TestApp.app(), true);
+
+        // What it says may be unknown here; the app's name above it is enough.
+        a.clear().app("Home", view("com.example.home", 0, 470));
+        a.window(AccessibilityWindowInfo.TYPE_SYSTEM, "Banner", new Rect(0, 0, 320, 100),
+                systemUi("android.widget.FrameLayout", 320, 100).add(
+                        systemUi("android.widget.TextView", 100, 20).text("KakaoTalk"),
+                        systemUi("android.widget.TextView", 300, 40).text("Something else")));
+        refuses(() -> a.service.guardScreen(true), "blocked_notification");
+
+        // An icon in the status bar, and other apps' notifications, stop nothing.
+        a.clear().app("Home", view("com.example.home", 0, 470));
+        a.window(AccessibilityWindowInfo.TYPE_SYSTEM, "Status bar", new Rect(0, 0, 320, 24),
+                systemUi("android.widget.FrameLayout", 320, 24).add(
+                        systemUi("android.widget.ImageView", 20, 24).desc("KakaoTalk")));
+        a.window(AccessibilityWindowInfo.TYPE_SYSTEM, "Shade", new Rect(0, 24, 320, 470),
+                systemUi("android.widget.FrameLayout", 320, 440).add(
+                        systemUi("android.widget.TextView", 300, 40).text("Rain at noon today")));
+        a.service.guardScreen(true);
+    }
+
+    @Test
+    public void repeatedReplyNamesNoRoomOnceOnlyChosenRoomsAreOpen() throws Exception {
+        TestApp.allow(true, false, true, true);
+        NotificationBridgeService listener = NotificationBridgeService.instance;
+        String args = "{\"reply_key\":\"k~2\",\"message\":\"On my way\",\"operation_id\":\"talk-rooms-1\"}";
+        OperationLog log = ReflectionHelpers.getStaticField(NotificationBridgeService.class, "operations");
+        String print = sha8("k~2") + sha8("On my way");
+        log.begin("claude", "talk-rooms-1", print);
+        log.finish("claude", "talk-rooms-1", print,
+                "{\"outcome\":\"sent\",\"package\":\"" + TalkCare.KAKAO + "\",\"title\":\"Minji\"}");
+        assertEquals("Minji", listener.reply(new JSONObject(args), "claude").optString("title"));
+        TalkCare.setOnlyChosen(TestApp.app(), true);
+        assertFalse(listener.reply(new JSONObject(args), "claude").has("title"));
+    }
+
+    @Test
+    public void thePaceOutlivesTheProcess() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (int i = 0; i < TalkPace.PER_MINUTE; i++) {
+            TalkCare.sent(TestApp.app(), "room" + i, "text " + i, now - 40_000 + i * 3_000);
+        }
+        TalkCare.reload();
+        assertTrue(TalkCare.take(TestApp.app(), "room", "hello", now) > 0);
+    }
+
+    // ---- The list across installs and upgrades
+
+    @Test
+    public void freshInstallStartsWithMoneyAppsAndKeepsTheOwnersEdits() {
+        TestApp.prefs().edit().clear().commit();
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        TestApp.prefs().edit().putBoolean(Prefs.KEY_SETUP_COMPLETED, true).commit();
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        for (String pkg : MoneyApps.PRESET) assertTrue(pkg, list().covers(pkg.replace(".*", ".bank")));
+        assertFalse("KakaoTalk is careful mode's, not this list's", list().covers(TalkCare.KAKAO));
+        assertTrue(Prefs.sensitiveGuardEnabled(TestApp.app()));
+        assertTrue(TalkCare.on(TestApp.app()));
+        assertFalse(Prefs.browserEnabled(TestApp.app()));
+        assertFalse(Prefs.agentUpdatesEnabled(TestApp.app()));
+        assertFalse(Prefs.updateChecksEnabled(TestApp.app()));
+        String first = MoneyApps.PRESET[0];
+        save(list().unprotect(first));
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        assertFalse("switched off stays off", list().covers(first.replace(".*", ".bank")));
+    }
+
+    @Test
+    public void upgradeWithoutCustomRulesKeepsPreviousCoverage() {
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        assertEquals(62, list().added().size());
+        assertTrue(list().covers(VAULT));
+        assertTrue(list().covers("com.kbstar.bank"));
+        assertFalse(list().covers("com.kbstars.bank"));
+        save(SensitiveApps.of(""));
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        assertTrue(list().added().isEmpty());
+    }
+
+    @Test
+    public void upgradeCopiesPreviousRulesOnlyOnce() {
+        TestApp.prefs().edit().putBoolean(Prefs.KEY_SENSITIVE_GUARD, false)
+                .putString(Prefs.KEY_GUARD_APPS, "com.acme.*, !com.acme.mail, !com.venmo, !com.kbstar.card").commit();
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        assertFalse(Prefs.sensitiveGuardEnabled(TestApp.app()));
+        assertTrue(list().covers(WORK));
+        assertFalse(list().covers("com.acme.mail"));
+        assertTrue(list().covers(VAULT));
+        assertFalse(list().covers("com.venmo"));
+        assertTrue(list().covers("com.kbstar.bank"));
+        assertFalse(list().covers("com.kbstar.card"));
+        save(list().unprotect(VAULT));
+        DroidPodApplication.initializeGuard(TestApp.prefs());
+        assertFalse(list().covers(VAULT));
+    }
+
+    // ---- Helpers
+
+    private interface Guarded {
+        void run() throws Exception;
+    }
+
+    private static void refuses(Guarded call, String code) throws Exception {
+        try {
+            call.run();
+        } catch (BridgeException e) {
+            assertEquals(code, e.toJson(false).optString("error_code"));
+            return;
+        }
+        fail("expected " + code);
+    }
+
+    private static StatusBarNotification posted(String pkg, int id, String title, String text) {
+        return posted(pkg, id,
+                new Notification.Builder(TestApp.app(), "c").setContentTitle(title).setContentText(text).build());
+    }
+
+    private static StatusBarNotification posted(String pkg, int id, Notification n) {
+        return new StatusBarNotification(pkg, pkg, id, null, 10100 + id, 1, 0, n,
+                UserHandle.getUserHandleForUid(Process.myUid()), 1_765_500_000_000L + id);
+    }
+
+    private static List<String> listed(NotificationBridgeService listener) throws Exception {
+        List<String> pkgs = new ArrayList<>();
+        JSONArray arr = listener.getNotifications("", 30, false).getJSONArray("notifications");
+        for (int i = 0; i < arr.length(); i++) pkgs.add(arr.getJSONObject(i).getString("package"));
+        return pkgs;
+    }
+
+    private static void packageNamed(String pkg, String label) {
+        PackageInfo p = new PackageInfo();
+        p.packageName = pkg;
+        p.applicationInfo = new ApplicationInfo();
+        p.applicationInfo.packageName = pkg;
+        p.applicationInfo.nonLocalizedLabel = label;
+        shadowOf(TestApp.app().getPackageManager()).installPackage(p);
+    }
+
+    static void install(String pkg, String label) {
+        packageNamed(pkg, label);
+        activity(pkg, Intent.CATEGORY_LAUNCHER);
+    }
+
+    private static void activity(String pkg, String category) {
+        try {
+            ComponentName name = new ComponentName(pkg, pkg + ".Main");
+            shadowOf(TestApp.app().getPackageManager()).addActivityIfNotPresent(name);
+            IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
+            filter.addCategory(category);
+            if (Intent.CATEGORY_HOME.equals(category)) filter.addCategory(Intent.CATEGORY_DEFAULT);
+            shadowOf(TestApp.app().getPackageManager()).addIntentFilterForActivity(name, filter);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    static void phoneWithApps() {
+        install("com.example.notes", "Notes");
+        install("com.acme.mail", "Acme Mail");
+        install(WORK, "Acme Chat");
+        install(VAULT, "Bitwarden");
+        install("com.keys.board", "Keyboard");
+        packageNamed(SYSTEM_UI, "System UI");
+        packageNamed("com.example.home", "Launcher");
+        activity("com.example.home", Intent.CATEGORY_HOME);
+        Settings.Secure.putString(TestApp.app().getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD,
+                "com.keys.board/.Service");
+    }
+}

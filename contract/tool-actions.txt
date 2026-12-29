@@ -1,0 +1,33 @@
+# Public tool | phone action | needs control | physical lease
+# Local tools (-) check per operation. Browser work never uses a physical lease.
+run | - | no | none
+help | - | no | none
+screenshot | screenshot | no | read
+status | status | no | none
+scripts | - | no | none
+request_control | - | yes | none
+release | release | no | none
+files | files | yes | none
+update | update | yes | control
+# Internal phone methods used by run. These rows also check the Android overlay and input sets.
+phone.read | get_tree | no | read
+phone.readText | read_text | no | read
+phone.wait | wait | no | read
+phone.apps | list_apps | no | none
+phone.notifications | get_notifications | no | none
+phone.click | click | yes | control
+phone.clipboard | clipboard | yes | control
+phone.type | type | yes | control
+phone.scroll | scroll | yes | control
+phone.drag | drag | yes | control
+phone.pinch | pinch | yes | control
+phone.key | key | yes | control
+phone.back | global_action | yes | control
+phone.globalAction | global_action | yes | control
+phone.openApp | open_app | yes | control
+phone.openUrl | open_url | yes | control
+phone.notificationAction | notification_action | yes | control
+# Android 9–11 also require a lease for replies because the PendingIntent type is unavailable.
+phone.replyNotification | reply_notification | yes | none
+phone.sendTalk | send_talk | yes | control
+phone.readList | read_list | yes | control
